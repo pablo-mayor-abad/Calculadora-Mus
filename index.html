@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calculadora de mus</title>
+<meta name="claude:search" content="Calculadora de mus, el juego de cartas español. Se eligen las cuatro cartas, los descartes y la posición, y muestra la probabilidad de ganar grande, chica, pares y juego o punto contra los dos rivales. Diseño de tapete verde.">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@700&family=Alegreya+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--tapete:#11342a;--hondo:#0c2920;--crema:#efe6cf;--oro:#e9b731;--rojo:#b8382c;--tinta:#14271f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--tapete);color:var(--crema);font:17px/1.4 "Alegreya Sans",system-ui,sans-serif}
+main{max-width:580px;margin:auto;padding:12px}
+h1,h2{font-family:Alegreya,Georgia,serif;margin:22px 0 12px}h1{font-size:36px;margin-top:4px}h2{font-size:23px}
+.g{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+.g.dos{grid-template-columns:1fr 1fr}
+.g.tres{grid-template-columns:repeat(3,1fr)}
+#comp,.vistas{max-width:70%}#comp .hueco,.vistas .hueco{font-size:30px}
+button{font:700 18px "Alegreya Sans",system-ui,sans-serif;border:0;border-radius:8px;padding:13px 4px;background:var(--hondo);color:var(--crema);cursor:pointer}
+button small{display:block;font-weight:400;font-size:14px}
+button:focus-visible{outline:3px solid #fff}
+button:disabled{opacity:.45;cursor:default}
+button.on{background:var(--oro);color:var(--tinta)}
+.carta{background:var(--crema);color:var(--tinta);padding:7px 2px}
+.hueco{aspect-ratio:2/3;border:2px dashed #4a6a5c;background:none;font-size:40px;color:#6d8579}
+.hueco.llena{border:0;background:var(--crema);color:var(--tinta);font:700 44px Alegreya,serif;opacity:1}
+.res{background:var(--crema);color:var(--tinta);border-radius:10px;padding:14px;margin-bottom:10px}
+.cab{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.cab b.p{font:700 28px Alegreya,serif;white-space:nowrap}
+.barra{height:10px;border-radius:5px;background:#cfc6b2;margin:8px 0;overflow:hidden}
+.barra i{display:block;height:100%;background:var(--rojo)}
+.res p{margin:5px 0 0;font-size:16px}
+.res .g{gap:5px;margin:6px 0}
+.res button{font-size:14px;padding:9px 2px}
+.res .g button:disabled{opacity:1}
+.res button:not(.on){background:#6b7d73}
+.ancho{width:100%;background:none;border:1px solid #8aa096;margin-top:14px}
+.fila{display:flex;gap:6px;align-items:stretch;margin-bottom:6px}
+.fila .g{flex:1;gap:6px;margin:0}
+.senas{width:74px;display:flex;flex-direction:column;gap:4px}
+.senas button{flex:1;padding:4px 2px;font-size:15px}
+.fila .hueco{font-size:30px}.fila .hueco.llena{font-size:34px}
+h3{font-size:17px;margin:12px 0 5px}
+.g.destinos{grid-template-columns:repeat(6,1fr);gap:6px}
+.destinos button{grid-column:span 2;font-size:15px}.destinos button:nth-child(-n+2){grid-column:span 3}
+</style></head><body><main>
+<h1>Calculadora de mus</h1>
+<div id="filas"></div>
+<h2>Añadir cartas</h2>
+<div class="g destinos" id="destino"></div>
+<div class="g" id="cartas"></div>
+<p id="desc"></p>
+<h2>Tu posición</h2>
+<div class="g" id="pos"></div>
+<h2>Probabilidad de ganar el órdago</h2>
+<div id="out" aria-live="polite"></div>
+<button class="ancho" id="reset">Empezar otra mano</button>
+<p><small>Aplicación de cálculo de porcentaje en lances de mus creada por Pablo Mayor.</small></p>
+</main>
+<script>
+//motor
+const N=['R','C','S','7','6','5','4','A'],TOT=[8,4,4,4,4,4,4,8],FUERZA=[8,7,6,5,4,3,2,1],PTS=[10,10,10,7,6,5,4,1],JUEGOS=[33,34,35,36,37,40,32,31];
+const base13=a=>a.reduce((s,x)=>s*13+x,0),suma=a=>a.reduce((x,y)=>x+y,0);
+const CH=[];for(let n=0;n<9;n++)for(let k=0;k<5;k++){let r=1;for(let i=1;i<=k;i++)r=r*(n-k+i)/i;CH[n*5+k]=k>n?0:r}
+const C=(n,k)=>CH[n*5+k]!==undefined&&n<9?CH[n*5+k]:(()=>{let r=1;for(let i=1;i<=k;i++)r=r*(n-k+i)/i;return k>n?0:r})();
+const MULT=[];let TAM=1;for(const t of TOT){MULT.push(TAM);TAM*=t+1}
+const memo=new Float64Array(TAM),marca=new Int32Array(TAM);let grupo=0;
+function info(v){
+ const f=[],par=[];v.forEach((n,i)=>{for(let k=0;k<n;k++)f.push(FUERZA[i]);for(let k=0;k+1<n;k+=2)par.push(FUERZA[i])});
+ const pts=v.reduce((s,n,i)=>s+n*PTS[i],0),trio=v.indexOf(3);
+ const pares=par.length==2?3000+par[0]*13+par[1]:trio>=0?2000+FUERZA[trio]:par.length?1000+par[0]:0;
+ return{v,pts,pares,juego:pts>=31?JUEGOS.indexOf(pts)+1:0,grande:base13(f),chica:-base13([...f].reverse())};
+}
+const MANOS=[];
+(function gen(v,left){if(v.length==7){MANOS.push(info([...v,left]));return}for(let n=0;n<=left;n++)gen([...v,n],left-n)})([],4);
+// K = cartas conocidas [tú, derecha, compañero, izquierda]; S = señas de cada uno
+function calcula(K,desc,pos,marcas,S){
+ const deck=TOT.map((t,i)=>t-desc[i]-K.reduce((a,k)=>a+k[i],0)),yo=info(K[0]),n=suma(deck);
+ const asiento=rel=>(pos+rel)%4,orden=[2,1,3],faltan=orden.map(rel=>4-suma(K[rel]));
+ const total=C(n,faltan[0])*C(n-faltan[0],faltan[1])*C(n-faltan[0]-faltan[1],faltan[2]);
+ // manos posibles de cada jugador según lo visto y sus señas
+ const posibles=orden.map(rel=>{const s=S[rel];return MANOS.filter(h=>h.v.every((x,r)=>x>=K[rel][r])&&(!s.par||Math.floor(h.pares/1000)==(s.par=='medias'?2:3))&&(!s.t31||h.pts==31)).map(h=>{
+  const r=[],c=[];let cod=0;h.v.forEach((x,i)=>{const d=x-K[rel][i];if(d){r.push(i);c.push(d);cod+=d*MULT[i]}});
+  return{h,r,c,cod};
+ })});
+ const fijo=(rel,k)=>posibles[orden.indexOf(rel)].every(x=>x.h[k]);
+ let codigo=0;deck.forEach((x,i)=>codigo+=x*MULT[i]);
+ function ways(e){let w=1;for(let j=0;j<e.r.length;j++)w*=CH[deck[e.r[j]]*5+e.c[j]];return w}
+ function quita(e,s){for(let j=0;j<e.r.length;j++)deck[e.r[j]]-=s*e.c[j];codigo-=s*e.cod}
+ function prob(cumple,vale,fuerza){
+  const clave=(h,p)=>fuerza(h)*4+3-p,tareas=[];
+  for(const e of posibles[0]){
+   const p=asiento(2);
+   if(!cumple(p,e.h))continue;
+   let T=Infinity;
+   if(fuerza){
+    T=-Infinity;
+    if(vale(yo))T=clave(yo,pos);
+    if(vale(e.h))T=Math.max(T,clave(e.h,p));
+    if(T==-Infinity)continue;
+   }
+   tareas.push({e,T});
+  }
+  tareas.sort((a,b)=>a.T-b.T);
+  let res=0,T,A,B;
+  for(const t of tareas){
+   const w=ways(t.e);if(!w)continue;
+   if(t.T!==T){
+    T=t.T;grupo++;
+    [A,B]=[1,2].map(i=>{const p=asiento(orden[i]);return posibles[i].filter(x=>cumple(p,x.h)&&(!fuerza||clave(x.h,p)<T))});
+   }
+   quita(t.e,1);
+   let s1=0;
+   for(let i=0;i<A.length;i++){
+    const w1=ways(A[i]);if(!w1)continue;
+    quita(A[i],1);
+    if(marca[codigo]!==grupo){let s2=0;for(let j=0;j<B.length;j++)s2+=ways(B[j]);memo[codigo]=s2;marca[codigo]=grupo}
+    s1+=w1*memo[codigo];
+    quita(A[i],-1);
+   }
+   res+=w*s1;quita(t.e,-1);
+  }
+  return res/total;
+ }
+ const M={};
+ for(const k of['pares','juego']){let m=marcas[k];if(m){m=[...m];for(const rel of[1,2,3])if(fijo(rel,k))m[rel]=true}M[k]=m}
+ const dicho=(p,h)=>(!M.pares||!!h.pares==M.pares[(p-pos+4)%4])&&(!M.juego||!!h.juego==M.juego[(p-pos+4)%4]);
+ const si=()=>true,todo=prob(dicho,si);
+ if(!(todo>0))return{yo,imposible:true};
+ const gana=(f,vale=si)=>prob(dicho,vale,f)/todo;
+ const seguro={pares:fijo(2,'pares'),juego:fijo(2,'juego')};
+ const auto={};for(const k of['pares','juego'])auto[k]=[false,fijo(1,k),fijo(2,k),fijo(3,k)];
+ const out={yo,seguro,auto,grande:gana(h=>h.grande),chica:gana(h=>h.chica)};
+ out.pares={total:yo.pares||seguro.pares?gana(h=>h.pares,h=>!!h.pares):0};
+ out.esPunto=!yo.juego&&![1,2,3].some(rel=>fijo(rel,'juego')||M.juego&&M.juego[rel]);
+ if(out.esPunto){
+  const c=(p,h)=>!h.juego&&dicho(p,h),den=prob(c,si);
+  out.punto={total:den>0?prob(c,si,h=>h.pts)/den:null};
+ }else out.juego={total:gana(h=>h.juego,h=>!!h.juego)};
+ return out;
+}
+//fin
+let K,desc,S,marcas,auto,dest,pos=0;
+const $=id=>document.getElementById(id),cache=new Map,NOMBRES=['Tus cartas','Rival de la derecha','Tu compañero','Rival de la izquierda'];
+const pct=x=>{const v=x*100;return(v>0&&v<.05?'&lt; 0,1':v>99.95&&v<100-1e-9?'&gt; 99,9':v.toFixed(1).replace('.',','))+' %'};
+function boton(p,html,cls,fn,dis){const b=document.createElement('button');b.type='button';b.innerHTML=html;b.className=cls;b.disabled=!!dis;b.onclick=fn;(p.append?p:$(p)).append(b)}
+function nuevo(cls,p){const d=document.createElement('div');d.className=cls;p.append(d);return d}
+const lista=v=>v.flatMap((n,i)=>Array(n).fill(i));
+function tarjeta(nombre,p,lineas){
+ return`<div class="res"><div class="cab"><span><b>${nombre}</b></span><b class="p">${p==null?'—':pct(p)}</b></div><div class="barra"><i style="width:${p*100}%"></i></div>${lineas.map(l=>`<p>${l}</p>`).join('')}</div>`;
+}
+function sel(k,tengo){
+ const m=marcas[k],a=auto[k],ya=a.some(x=>x),b=(r,t,on)=>`<button type="button" data-k="${k}" data-r="${r}" class="${on||a[r]?'on':''}" aria-pressed="${!!(on||a[r])}" ${a[r]?'disabled':''}>${t}</button>`;
+ return`<p><b>¿Quién lleva ${k}?</b></p><div class="g"><button class="${tengo?'on':''}" disabled>${tengo?'Yo':'Yo (no)'}</button>${b(1,'El de mi derecha',m&&m[1])}${b(2,'Mi compañero',m&&m[2])}${b(3,'El de mi izquierda',m&&m[3])}</div><div class="g dos">${b('n','Ninguno de los otros',m&&!ya&&!m.some(x=>x))}${b('x','Todavía no lo sé',!m&&!ya)}</div>`;
+}
+const con=(t,k,tengo)=>t.replace(/<\/div>$/,sel(k,tengo)+'</div>');
+const UNO=['rey','caballo','sota','siete','seis','cinco','cuatro','as'],VARIOS=['reyes','caballos','sotas','sietes','seises','cincos','cuatros','ases'];
+const cuantos=(v,r)=>`${v[r]} ${v[r]==1?UNO[r]:VARIOS[r]}`;
+function jugada(v){
+ const par=[],trio=v.indexOf(3);v.forEach((n,i)=>{for(let k=0;k+1<n;k+=2)par.push(i)});
+ if(par.length==2)return`duples de ${par[0]==par[1]?VARIOS[par[0]]:VARIOS[par[0]]+' y '+VARIOS[par[1]]}`;
+ return trio>=0?`medias de ${VARIOS[trio]}`:par.length?`par de ${VARIOS[par[0]]}`:'';
+}
+// cartas que cuentan en grande y chica: las tuyas y las que sepas del compañero
+function recuento(a,b){
+ const hay=v=>[a,b].filter(r=>v[r]).map(r=>cuantos(v,r)).join(' y '),nada=`${VARIOS[a]} ni ${VARIOS[b]}`;
+ const l=[hay(K[0])?`Llevas ${hay(K[0])}.`:`No llevas ${nada}.`],c=K[2],n=suma(c);
+ if(hay(c))l.push(`${n==4?'Tu compañero lleva':'De tu compañero sabes:'} ${hay(c)}.`);
+ else if(n==4)l.push(`Tu compañero no lleva ${nada}.`);
+ return l;
+}
+function suJuego(){
+ const n=suma(K[2]),pts=K[2].reduce((s,x,i)=>s+x*PTS[i],0),m=marcas.juego;
+ if(n==4)return[`Tu compañero tiene ${pts}, ${pts>=31?'juego':'sin juego'}.`];
+ if(S[2].t31)return['Tu compañero lleva 31 (seña).'];
+ if(auto.juego[2]||m&&m[2])return['Tu compañero lleva juego.'];
+ const l=n?[`De tu compañero sabes ${pts} puntos.`]:[];
+ if(m)l.push('Tu compañero no lleva juego.');
+ return l;
+}
+function lineasPares(){
+ const mio=jugada(K[0]),j=jugada(K[2]),n=suma(K[2]),sena=S[2].par,l=[mio?`Llevas ${mio}.`:'No llevas pares.'];
+ if(j)l.push(`${n==4?'Tu compañero lleva':'De tu compañero sabes:'} ${j}.`);
+ else if(sena)l.push(`Tu compañero lleva ${sena} (seña).`);
+ else if(n==4)l.push('Tu compañero no lleva pares.');
+ return l;
+}
+function resultados(){
+ const clave=JSON.stringify([K,desc,pos,marcas,S]);
+ if(!cache.has(clave))cache.set(clave,calcula(K,desc,pos,marcas,S));
+ const r=cache.get(clave),y=r.yo;auto=r.auto;
+ if(r.imposible){$('out').innerHTML='<p>Lo que has marcado no es posible con las cartas que quedan.</p><button type="button" id="limpia">Quitar declaraciones, señas y cartas vistas</button>';$('limpia').onclick=()=>{limpia(K[0]);pinta()};return}
+ let h=tarjeta('Grande',r.grande,recuento(0,1))+tarjeta('Chica',r.chica,recuento(7,6));
+ h+=y.pares||r.seguro.pares?con(tarjeta('Pares',r.pares.total,lineasPares()),'pares',!!y.pares)
+   :auto.pares.some(x=>x)?con(tarjeta('Pares',0,lineasPares()),'pares',false)
+   :tarjeta('Pares',0,lineasPares());
+ h+=r.esPunto?con(tarjeta('Punto',r.punto.total,[`Tienes ${y.pts}, vas a punto.`,...suJuego()]),'juego',false)
+   :con(tarjeta('Juego',r.juego.total,[y.juego?`Tienes ${y.pts}, juego.`:`Tienes ${y.pts}, sin juego; solo puede ganarlo tu compañero.`,...suJuego()]),'juego',!!y.juego);
+ $('out').innerHTML=h;
+}
+let espera;
+function pinta(){
+ ['filas','destino','cartas','pos','desc'].forEach(i=>$(i).innerHTML='');
+ [0,2,1,3].forEach(rel=>{
+  const t=document.createElement('h3');t.textContent=NOMBRES[rel];$('filas').append(t);
+  const fila=nuevo('fila',$('filas')),g=nuevo('g',fila),c=lista(K[rel]),lado=nuevo('senas',fila);
+  for(let s=0;s<4;s++){const i=c[s];boton(g,i==null?(rel?'?':'+'):N[i],i==null?'hueco':'hueco llena',()=>{if(i!=null)K[rel][i]--;dest=rel;pinta()})}
+  if(!rel)return;
+  const x=S[rel];
+  for(const[v,txt]of[['duples','Duples'],['medias','Medias']])boton(lado,txt,x.par==v?'on':'',()=>{x.par=x.par==v?'':v;if(v=='duples')x.t31=false;pinta()});
+  boton(lado,'31',x.t31?'on':'',()=>{x.t31=!x.t31;if(x.par=='duples')x.par='';pinta()});
+ });
+ [0,2,3,4,1].forEach(d=>boton('destino',d==4?'Descartadas':NOMBRES[d],dest===d?'on':'',()=>{dest=d;pinta()}));
+ const donde=dest==4?desc:K[dest];
+ N.forEach((n,i)=>{const q=TOT[i]-desc[i]-K.reduce((a,k)=>a+k[i],0);boton('cartas',`${n}<small>${i==0?'12 y 3, ':i==7?'1 y 2, ':''}quedan ${q}</small>`,'carta',()=>{donde[i]++;pinta()},!q||suma(donde)>=(dest==4?24:4))});
+ if(suma(desc)){$('desc').textContent='Descartes (toca para quitar): ';desc.forEach((n,i)=>{if(n)boton('desc',`${N[i]} × ${n}`,'',()=>{desc[i]--;pinta()})})}
+ ['Mano','Segundo','Tercero','Postre'].forEach((t,i,a)=>boton('pos',`${t}<small>compañero ${a[(i+2)%4].toLowerCase()}</small>`,i==pos?'on':'',()=>{pos=i;pinta()}));
+ clearTimeout(espera);
+ const f=4-suma(K[0]);
+ if(f){$('out').textContent=`Elige ${f} ${f>1?'cartas':'carta'} más para ver los porcentajes.`;return}
+ $('out').textContent='Calculando…';espera=setTimeout(resultados,30);
+}
+$('out').onclick=e=>{
+ const b=e.target.closest('button[data-k]');if(!b)return;
+ const{k,r}=b.dataset;
+ if(r=='x')delete marcas[k];
+ else if(r=='n')marcas[k]=[false,false,false,false];
+ else{const m=marcas[k]||[false,false,false,false];m[r]=!m[r];marcas[k]=m}
+ pinta();
+};
+function limpia(mia){
+ K=[mia,0,0,0].map((x,i)=>i?Array(8).fill(0):x);
+ S=[0,1,2,3].map(()=>({par:'',t31:false}));marcas={};
+}
+$('reset').onclick=()=>{limpia(Array(8).fill(0));desc=Array(8).fill(0);dest=0;pinta()};
+$('reset').onclick();
+if('serviceWorker' in navigator)try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+</script></body></html>
