@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calculadora de mus</title>
+<meta name="claude:search" content="Calculadora de mus, el juego de cartas español. Se eligen las cuatro cartas, los descartes y la posición, y muestra la probabilidad de ganar grande, chica, pares y juego o punto por parejas. Diseño de tapete verde.">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@700&family=Alegreya+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--tapete:#11342a;--hondo:#0c2920;--crema:#efe6cf;--oro:#e9b731;--rojo:#b8382c;--tinta:#14271f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--tapete);color:var(--crema);font:17px/1.4 "Alegreya Sans",system-ui,sans-serif}
+main{max-width:580px;margin:auto;padding:12px}
+h1,h2{font-family:Alegreya,Georgia,serif;margin:22px 0 12px}h1{font-size:36px;margin-top:4px}h2{font-size:23px}
+.g{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+.g.dos{grid-template-columns:1fr 1fr}
+button{font:700 18px "Alegreya Sans",system-ui,sans-serif;border:0;border-radius:8px;padding:13px 4px;background:var(--hondo);color:var(--crema);cursor:pointer}
+button small{display:block;font-weight:400;font-size:14px}
+button:focus-visible{outline:3px solid #fff}
+button:disabled{opacity:.45;cursor:default}
+button.on{background:var(--oro);color:var(--tinta)}
+.carta{background:var(--crema);color:var(--tinta);padding:7px 2px}
+.hueco{aspect-ratio:2/3;border:2px dashed #4a6a5c;background:none;font-size:40px;color:#6d8579}
+.hueco.llena{border:0;background:var(--crema);color:var(--tinta);font:700 44px Alegreya,serif;opacity:1}
+.res{background:var(--crema);color:var(--tinta);border-radius:10px;padding:14px;margin-bottom:10px}
+.cab{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.cab b.p{font:700 28px Alegreya,serif;white-space:nowrap}
+.barra{height:10px;border-radius:5px;background:#cfc6b2;margin:8px 0;overflow:hidden}
+.barra i{display:block;height:100%;background:var(--rojo)}
+.res p{margin:5px 0 0;font-size:16px}
+.res .g{gap:5px;margin:6px 0}
+.res button{font-size:14px;padding:9px 2px}
+.res .g button:disabled{opacity:1}
+.res button:not(.on){background:#6b7d73}
+.ancho{width:100%;background:none;border:1px solid #8aa096;margin-top:14px}
+</style></head><body><main>
+<h1>Calculadora de mus</h1>
+<div class="g" id="mano"></div>
+<h2>Añadir cartas</h2>
+<div class="g dos" id="destino"></div>
+<div class="g" id="cartas"></div>
+<p id="desc"></p>
+<h2>Tu posición</h2>
+<div class="g" id="pos"></div>
+<h2>Probabilidad de que ganéis</h2>
+<div id="out" aria-live="polite"></div>
+<button class="ancho" id="reset">Empezar otra mano</button>
+<p><small>Juegas en pareja contra dos rivales, con cartas al azar entre las que no has visto. En caso de empate gana quien esté antes desde la mano.</small></p>
+</main>
+<script>
+//motor
+const N=['R','C','S','7','6','5','4','A'],TOT=[8,4,4,4,4,4,4,8],FUERZA=[8,7,6,5,4,3,2,1],PTS=[10,10,10,7,6,5,4,1],JUEGOS=[33,34,35,36,37,40,32,31];
+const C=(n,k)=>{if(k>n)return 0;let r=1;for(let i=1;i<=k;i++)r=r*(n-k+i)/i;return r};
+const base=a=>a.reduce((s,x)=>s*13+x,0);
+function info(v){
+ const f=[];v.forEach((n,i)=>{for(let k=0;k<n;k++)f.push(FUERZA[i])});
+ const pts=v.reduce((s,n,i)=>s+n*PTS[i],0),par=[];
+ v.forEach((n,i)=>{for(let k=0;k<Math.floor(n/2);k++)par.push(FUERZA[i])});
+ const trio=v.findIndex(n=>n==3);
+ let pares=0;
+ if(par.length==2)pares=3000+par[0]*13+par[1];else if(trio>=0)pares=2000+FUERZA[trio];else if(par.length)pares=1000+par[0];
+ return{v,pts,pares,juego:pts>=31?JUEGOS.indexOf(pts)+1:0,grande:base(f),chica:-base([...f].reverse())};
+}
+const MANOS=[];
+(function gen(v,left){if(v.length==7){MANOS.push(info([...v,left]));return}for(let n=0;n<=left;n++)gen([...v,n],left-n)})([],4);
+// Ganáis si tu mano o la de tu compañero es la mejor; los empates los gana quien va antes.
+const ways=(h,deck)=>{let w=1;for(let r=0;r<8&&w;r++)if(h.v[r])w*=C(deck[r],h.v[r]);return w};
+const mueve=(h,deck,s)=>{for(let r=0;r<8;r++)deck[r]+=s*h.v[r]};
+// reparto exacto a compañero y dos rivales; cada uno cumple su condición
+function calcula(mia,desc,pos,marcas={}){
+ const deck=TOT.map((t,i)=>t-mia[i]-desc[i]),yo=info(mia),sc=(pos+2)%4,riv=[(pos+1)%4,(pos+3)%4];
+ const n=deck.reduce((a,b)=>a+b),total=C(n,4)*C(n-4,4)*C(n-8,4);
+ function prob(cumple,fuerza){
+  const clave=(h,p)=>fuerza(h)*4+3-p,grupos=new Map;
+  let suma=0;
+  for(const c of MANOS){
+   if(!cumple(sc,c))continue;
+   const wc=ways(c,deck);if(!wc)continue;
+   let T=Infinity;
+   if(fuerza){
+    T=-Infinity;
+    if(cumple.vale(yo))T=clave(yo,pos);
+    if(cumple.vale(c))T=Math.max(T,clave(c,sc));
+    if(T==-Infinity)continue;
+   }
+   let g=grupos.get(T);
+   if(!g)grupos.set(T,g={l:riv.map(p=>MANOS.filter(h=>cumple(p,h)&&(!fuerza||clave(h,p)<T))),m:new Map});
+   mueve(c,deck,-1);
+   let s1=0;
+   for(const h of g.l[0]){
+    const w=ways(h,deck);if(!w)continue;
+    mueve(h,deck,-1);
+    const k=deck.reduce((a,x)=>a*9+x,0);
+    let s2=g.m.get(k);
+    if(s2===undefined){s2=0;for(const h2 of g.l[1])s2+=ways(h2,deck);g.m.set(k,s2)}
+    s1+=w*s2;mueve(h,deck,1);
+   }
+   suma+=wc*s1;mueve(c,deck,1);
+  }
+  return suma/total;
+ }
+ const cond=(f,vale)=>{const g=(p,h)=>f(p,h);g.vale=vale;return g};
+ const todos=cond(()=>true,()=>true);
+ const out={yo,grande:prob(todos,h=>h.grande),chica:prob(todos,h=>h.chica)};
+ for(const k of['pares','juego']){
+  const m=marcas[k],vale=h=>!!h[k];
+  if(!m){out[k]={total:prob(cond(()=>true,vale),h=>h[k])};continue}
+  const c=cond((p,h)=>vale(h)==m[(p-pos+4)%4],vale),den=prob(c);
+  out[k]={total:den>0?prob(c,h=>h[k])/den:null};
+ }
+ const m=marcas.juego;
+ out.esPunto=!yo.juego&&!(m&&m.some(x=>x));
+ if(out.esPunto){
+  const c=cond((p,h)=>!h.juego,()=>true),den=prob(c);
+  out.punto={total:den>0?prob(c,h=>h.pts)/den:null};
+ }
+ return out;
+}
+//fin
+let mia,desc,aDesc,pos=0;
+const $=id=>document.getElementById(id),suma=a=>a.reduce((x,y)=>x+y,0);
+const pct=x=>{const v=x*100;return(v>0&&v<.05?'&lt; 0,1':v>99.95&&v<100-1e-9?'&gt; 99,9':v.toFixed(1).replace('.',','))+' %'};
+function boton(p,html,cls,fn,dis){const b=document.createElement('button');b.type='button';b.innerHTML=html;b.className=cls;b.disabled=!!dis;b.onclick=fn;$(p).append(b)}
+function tarjeta(nombre,p,lineas){
+ return`<div class="res"><div class="cab"><span><b>${nombre}</b></span><b class="p">${p==null?'—':pct(p)}</b></div><div class="barra"><i style="width:${p*100}%"></i></div>${lineas.map(l=>`<p>${l}</p>`).join('')}</div>`;
+}
+let marcas={};
+function sel(k,tengo){
+ const m=marcas[k],b=(r,t,on)=>`<button type="button" data-k="${k}" data-r="${r}" class="${on?'on':''}" aria-pressed="${!!on}">${t}</button>`;
+ return`<p><b>¿Quién lleva ${k}?</b></p><div class="g"><button class="${tengo?'on':''}" disabled>Yo</button>${b(1,'El de mi derecha',m&&m[1])}${b(2,'Mi compañero',m&&m[2])}${b(3,'El de mi izquierda',m&&m[3])}</div><div class="g dos">${b('n','Ninguno de los otros',m&&!m.some(x=>x))}${b('x','Todavía no lo sé',!m)}</div>`;
+}
+function doble(nombre,d,intro,k,tengo){
+ return tarjeta(nombre,d.total,[intro,...(d.total==null?['Eso es imposible con las cartas que quedan.']:[])])
+  .replace(/<\/div>$/,sel(k,tengo)+'</div>');
+}
+$('out').onclick=e=>{
+ const b=e.target.closest('button[data-k]');if(!b)return;
+ const{k,r}=b.dataset;
+ if(r=='x')delete marcas[k];
+ else if(r=='n')marcas[k]=[false,false,false,false];
+ else{const m=marcas[k]||[false,false,false,false];m[r]=!m[r];marcas[k]=m}
+ pinta();
+};
+function pinta(){
+ ['mano','destino','cartas','pos'].forEach(i=>$(i).innerHTML='');
+ const en=[];mia.forEach((n,i)=>{for(let k=0;k<n;k++)en.push(i)});
+ for(let s=0;s<4;s++){const i=en[s];boton('mano',i==null?'+':N[i],i==null?'hueco':'hueco llena',()=>{mia[i]--;aDesc=false;pinta()},i==null)}
+ boton('destino','A mi mano',aDesc?'':'on',()=>{aDesc=false;pinta()});
+ boton('destino','A descartes',aDesc?'on':'',()=>{aDesc=true;pinta()});
+ N.forEach((n,i)=>{const q=TOT[i]-mia[i]-desc[i];boton('cartas',`${n}<small>${i==0?'12 y 3, ':i==7?'1 y 2, ':''}quedan ${q}</small>`,'carta',()=>{(aDesc?desc:mia)[i]++;pinta()},!q||(aDesc?suma(desc)>=24:suma(mia)>=4))});
+ $('desc').innerHTML='';
+ if(suma(desc)){$('desc').textContent='Descartes (toca para quitar): ';desc.forEach((n,i)=>{if(n)boton('desc',`${N[i]} × ${n}`,'',()=>{desc[i]--;pinta()})})}
+ ['Mano','Segundo','Tercero','Postre'].forEach((t,i)=>boton('pos',t,i==pos?'on':'',()=>{pos=i;pinta()}));
+ const faltan=4-suma(mia);
+ if(faltan){$('out').textContent=`Elige ${faltan} ${faltan>1?'cartas':'carta'} más para ver los porcentajes.`;return}
+ const r=calcula(mia,desc,pos,marcas),y=r.yo;
+ let h=tarjeta('Grande',r.grande,[],r.grande)+tarjeta('Chica',r.chica,[],r.chica);
+ h+=doble('Pares',r.pares,y.pares?`Llevas ${['','un par','medias','duples'][Math.floor(y.pares/1000)]}.`:'No llevas pares; solo puede ganarlo tu compañero.','pares',!!y.pares);
+ h+=r.esPunto?doble('Punto',r.punto,`Tienes ${y.pts}, vais a punto.`,'juego',false)
+   :doble('Juego',r.juego,y.juego?`Tienes ${y.pts}, juego.`:`Tienes ${y.pts}, sin juego; solo puede ganarlo tu compañero.`,'juego',!!y.juego);
+ $('out').innerHTML=h;
+}
+$('reset').onclick=()=>{marcas={};mia=Array(8).fill(0);desc=Array(8).fill(0);aDesc=false;pinta()};
+$('reset').onclick();
+</script></body></html>
